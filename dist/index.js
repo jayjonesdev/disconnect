@@ -14,7 +14,7 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.util = exports.AuthError = exports.DiscogsError = exports.Queue = exports.DiscogsOAuth = exports.DiscogsClient = void 0;
+exports.util = exports.RequestTimeoutError = exports.InvalidJsonError = exports.AuthError = exports.DiscogsError = exports.Queue = exports.DiscogsOAuth = exports.DiscogsClient = void 0;
 /**
  * disconnect — a full-featured Discogs API v2.0 client library.
  */
@@ -27,6 +27,8 @@ Object.defineProperty(exports, "Queue", { enumerable: true, get: function () { r
 var error_js_1 = require("./error.js");
 Object.defineProperty(exports, "DiscogsError", { enumerable: true, get: function () { return error_js_1.DiscogsError; } });
 Object.defineProperty(exports, "AuthError", { enumerable: true, get: function () { return error_js_1.AuthError; } });
+Object.defineProperty(exports, "InvalidJsonError", { enumerable: true, get: function () { return error_js_1.InvalidJsonError; } });
+Object.defineProperty(exports, "RequestTimeoutError", { enumerable: true, get: function () { return error_js_1.RequestTimeoutError; } });
 var util_js_1 = require("./util.js");
 Object.defineProperty(exports, "util", { enumerable: true, get: function () { return util_js_1.util; } });
 __exportStar(require("./types.js"), exports);

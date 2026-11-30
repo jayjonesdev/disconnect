@@ -4,7 +4,8 @@
 export { DiscogsClient } from './client.js';
 export { DiscogsOAuth } from './oauth.js';
 export { Queue } from './queue.js';
-export { DiscogsError, AuthError } from './error.js';
+export { DiscogsError, AuthError, InvalidJsonError, RequestTimeoutError, } from './error.js';
+export type { InvalidJsonDetails } from './error.js';
 export { util } from './util.js';
 export * from './types.js';
 import { DiscogsClient } from './client.js';

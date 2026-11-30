@@ -61,6 +61,8 @@ const defaultConfig = {
     requestLimit: 25, // Max requests per interval (unauthenticated)
     requestLimitAuth: 60, // Max requests per interval (authenticated)
     requestLimitInterval: 60000, // Request interval in milliseconds
+    timeout: 0, // Per-request deadline in milliseconds (0 = no timeout)
+    queue: true, // Use the built-in rate-limit queue unless a request says otherwise
 };
 /**
  * The request queue, shared by all DiscogsClient instances.
@@ -215,6 +217,18 @@ class DiscogsClient {
             method,
             headers,
         };
+        // Settle exactly once: a request can fail on several paths (timeout, socket
+        // error, decompression error) after or while the response is streaming.
+        let settled = false;
+        let timer = null;
+        const finish = (err, body, rateLimit, meta) => {
+            if (settled)
+                return;
+            settled = true;
+            if (timer)
+                clearTimeout(timer);
+            callback(err, body, rateLimit, meta);
+        };
         const req = https
             .request(requestOptions, (res) => {
             let body = '';
@@ -222,15 +236,31 @@ class DiscogsClient {
             const add = (chunk) => {
                 body += chunk.toString();
             };
+            const status = res.statusCode || 0;
+            const header = (name) => {
+                const value = res.headers[name];
+                return Array.isArray(value) ? value.join(', ') : value;
+            };
+            const meta = {
+                status,
+                headers: res.headers,
+                contentType: header('content-type'),
+                contentLength: header('content-length'),
+                contentEncoding: header('content-encoding'),
+            };
             const passData = () => {
                 let err = null;
-                const status = res.statusCode || 0;
                 if (status > 399) {
                     const match = body.match(/^\{"message": "(.+)"\}/i);
-                    err = new error_js_1.DiscogsError(status, match && match[1] ? match[1] : undefined);
+                    err = new error_js_1.DiscogsError(status, match && match[1] ? match[1] : undefined, res.headers);
                 }
-                callback(err, body, rateLimit);
+                finish(err, body, rateLimit, meta);
             };
+            // A response cut off mid-stream (socket reset, aborted) or a corrupt or
+            // truncated compressed body emits 'error'; with no listener Node would
+            // throw it as an uncaught exception.
+            const fail = (err) => finish(err, undefined, rateLimit, meta);
+            res.on('error', fail);
             // Find and add rate limiting when present
             const limitHeader = res.headers['x-discogs-ratelimit'];
             if (limitHeader) {
@@ -245,7 +275,8 @@ class DiscogsClient {
                     const gunzip = zlib
                         .createGunzip()
                         .on('data', add)
-                        .on('end', passData);
+                        .on('end', passData)
+                        .on('error', fail);
                     res.pipe(gunzip);
                     break;
                 }
@@ -253,7 +284,8 @@ class DiscogsClient {
                     const inflate = zlib
                         .createInflate()
                         .on('data', add)
-                        .on('end', passData);
+                        .on('end', passData)
+                        .on('error', fail);
                     res.pipe(inflate);
                     break;
                 }
@@ -263,8 +295,19 @@ class DiscogsClient {
             }
         })
             .on('error', (err) => {
-            callback(err);
+            finish(err);
         });
+        const timeoutMs = this.config.timeout || 0;
+        if (timeoutMs > 0) {
+            // A total deadline for the request, not a socket idle timeout: a server
+            // trickling bytes would never trip an idle timer.
+            // Settle with the timeout error first so it wins over the socket/stream
+            // errors that destroying the request triggers.
+            timer = setTimeout(() => {
+                finish(new error_js_1.RequestTimeoutError(timeoutMs));
+                req.destroy();
+            }, timeoutMs);
+        }
         if (data) {
             req.write(data);
         }
@@ -276,13 +319,36 @@ class DiscogsClient {
      */
     _request(options, callback) {
         const doRequest = (cb) => {
-            this._rawRequest(options, (err, data, rateLimit) => {
+            this._rawRequest(options, (err, data, rateLimit, meta) => {
                 let parsed = data;
                 if (data &&
                     options.json &&
                     typeof data === 'string' &&
                     data.indexOf('<!') !== 0) {
-                    parsed = JSON.parse(data);
+                    try {
+                        parsed = JSON.parse(data);
+                    }
+                    catch (parseErr) {
+                        // This runs inside the response's 'end' handler: a throw here would
+                        // escape as an uncaught exception and the callback would never run.
+                        const details = {
+                            url: options.url,
+                            status: meta ? meta.status : 0,
+                            contentType: meta?.contentType,
+                            contentLength: meta?.contentLength,
+                            contentEncoding: meta?.contentEncoding,
+                            bodyLength: Buffer.byteLength(data),
+                            bodySnippet: data.slice(0, 200),
+                        };
+                        if (err instanceof error_js_1.DiscogsError) {
+                            // Keep the HTTP-status error (e.g. a 429) so callers' retry logic
+                            // still sees it; just record what the body looked like.
+                            err.invalidJson = details;
+                        }
+                        else if (!err) {
+                            err = new error_js_1.InvalidJsonError(details, parseErr);
+                        }
+                    }
                 }
                 cb(err, parsed, rateLimit);
             });
@@ -308,9 +374,9 @@ class DiscogsClient {
                 cb(new error_js_1.AuthError());
             }
         };
-        // By default, queue requests
+        // Queue requests unless the request or the client config says otherwise
         if (!('queue' in options)) {
-            options.queue = true;
+            options.queue = this.config.queue !== false;
         }
         // By default, expect responses to be JSON
         if (!('json' in options)) {

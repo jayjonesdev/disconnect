@@ -7,7 +7,12 @@
   * New user method: `editProfile`
   * New collection methods: `getCustomFields`, `editInstanceField`, `getValue`
   * New `inventoryExport()` and `inventoryUpload()` namespaces
-  * OAuth access-token exchange now uses POST; HMAC-SHA1 signing supported
+  * HMAC-SHA1 OAuth signing supported (request-token and access-token exchanges use GET, as before)
+  * A malformed JSON body no longer throws an uncaught exception from inside the response handler: it fails the request with `InvalidJsonError` (or keeps the `DiscogsError` for an error status), with the response details on `err.invalidJson`
+  * Responses cut off mid-stream and corrupt gzip/deflate bodies fail the request instead of throwing uncaught
+  * `DiscogsError` carries the response `headers` (e.g. `retry-after` on a 429)
+  * New `timeout` config option: a per-request deadline that fails with `RequestTimeoutError` (default 0 = off)
+  * New `queue` config option: `false` turns off the built-in rate-limit queue for requests that don't set `queue` themselves
   * `Queue` gains sliding-window helpers (`canCall` / `recordCall`)
 
 1.2.2 / 2021-02-04

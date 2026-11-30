@@ -4,7 +4,7 @@ import { marketplace } from './marketplace.js';
 import { user } from './user.js';
 import { inventoryExport } from './inventoryExport.js';
 import { inventoryUpload } from './inventoryUpload.js';
-import type { Auth, ClientConfig, DiscogsCallback, RateLimit, RequestOptions } from './types.js';
+import type { Auth, ClientConfig, DiscogsCallback, RateLimit, RequestOptions, ResponseMeta } from './types.js';
 export declare class DiscogsClient {
     config: ClientConfig;
     auth?: Auth;
@@ -34,7 +34,7 @@ export declare class DiscogsClient {
     /**
      * Send a raw request.
      */
-    _rawRequest(options: RequestOptions, callback: (err: Error | null, data?: string, rateLimit?: RateLimit | null) => void): this;
+    _rawRequest(options: RequestOptions, callback: (err: Error | null, data?: string, rateLimit?: RateLimit | null, meta?: ResponseMeta) => void): this;
     /**
      * Send a request and parse a text response to JSON.
      */

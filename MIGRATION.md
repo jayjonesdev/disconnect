@@ -88,7 +88,41 @@ await col.getValue('my_user');
 
 ---
 
-## 2. Updated method signatures
+## 2. Reliability
+
+The original could crash the host process, or leave a request hanging forever,
+on bad responses. These are fixed; successful requests behave exactly as before.
+
+| Situation | Original `disconnect` | This fork |
+|---|---|---|
+| Response body is not valid JSON (e.g. truncated) | `JSON.parse` throws inside the response's `end` handler: an uncaught exception, and the callback / Promise never settles | Fails the request. With an error status (≥ 400) you get the usual `DiscogsError` (so a 429 is still a 429); otherwise an `InvalidJsonError`. Either way `err.invalidJson` holds `{ url, status, contentType, contentLength, contentEncoding, bodyLength, bodySnippet }` |
+| Connection reset mid-body, or corrupt gzip/deflate body | Unhandled stream `error`: uncaught exception | Fails the request with the underlying error |
+| Server never answers / stalls mid-body | Waits forever | Fails with `RequestTimeoutError` after `timeout` ms, if you set one |
+| Rate-limited (429) | `DiscogsError` with `statusCode` only | Also `err.headers`, so you can honour `retry-after` |
+
+### New config options
+
+```ts
+const client = new DiscogsClient('MyApp/1.0', auth).setConfig({
+  timeout: 15000, // per-request deadline in ms; 0 (default) = no timeout
+  queue: false,   // skip the built-in rate-limit queue (default true)
+});
+```
+
+- **`timeout`** is a total deadline from sending the request to the end of the
+  response, not a socket idle timeout; time waiting in the built-in queue isn't
+  counted. It is off by default to keep the original behaviour, but you should set one.
+- **`queue: false`** is for apps that throttle Discogs calls themselves. The built-in
+  queue is shared by every client in the process, so stacking it under your own
+  limiter makes pacing hard to reason about. A request's own `queue` option still wins.
+
+### New exports
+`InvalidJsonError`, `RequestTimeoutError` (`code: 'ETIMEDOUT'`, `timeoutMs`) and the
+`InvalidJsonDetails` type.
+
+---
+
+## 3. Updated method signatures
 
 Backwards compatible — existing calls keep working; these just accept more.
 
@@ -105,7 +139,7 @@ await db.getRelease(249504, cb);      // callback still works as 2nd arg
 
 ---
 
-## 3. Structural differences from the original
+## 4. Structural differences from the original
 
 ### Package name & install
 - Published as **`@jayjonesdev/disconnect`** (the name `disconnect` is taken on npm by the original).
@@ -129,7 +163,8 @@ const client = new Discogs.Client('agent/1.0');   // { Client, util }
 > Note the **deep path `disconnect/lib/oauth` no longer exists** — use the `DiscogsOAuth` named export instead.
 
 ### Named exports available
-`DiscogsClient`, `DiscogsOAuth`, `Queue`, `DiscogsError`, `AuthError`, `util`, plus all types.
+`DiscogsClient`, `DiscogsOAuth`, `Queue`, `DiscogsError`, `AuthError`, `InvalidJsonError`,
+`RequestTimeoutError`, `util`, plus all types.
 
 ### Exported TypeScript types
 `Auth`, `AuthMethod`, `RateLimit`, `DiscogsCallback<T>`, `RequestOptions`, `ClientConfig`,
@@ -139,7 +174,8 @@ const client = new Discogs.Client('agent/1.0');   // { Client, util }
 
 ### Error classes
 `DiscogsError` and `AuthError` are now real ES classes extending `Error` (was prototype-based).
-`instanceof` checks and `err.statusCode` work as before.
+`instanceof` checks and `err.statusCode` work as before. `DiscogsError` also has optional
+`headers` and `invalidJson` (see section 2).
 
 ### Internal changes (no API impact)
 - `querystring` replaced with the standard `URLSearchParams` (one fewer dependency).
@@ -151,8 +187,8 @@ const client = new Discogs.Client('agent/1.0');   // { Client, util }
 
 ---
 
-## 4. Not changed
+## 5. Not changed
 - Every original method name and signature is preserved.
 - The callback-or-Promise return convention is identical.
 - Auth methods (`userToken`, `consumerKey`/`consumerSecret`, OAuth 1.0a) are unchanged.
-- Rate-limit queueing and pagination behave the same by default.
+- Rate-limit queueing and pagination behave the same by default (see `queue` and `timeout` in section 2).

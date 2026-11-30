@@ -36,6 +36,25 @@ export interface ClientConfig {
     requestLimit: number;
     requestLimitAuth: number;
     requestLimitInterval: number;
+    /**
+     * Per-request deadline in milliseconds, from sending the request to the end of
+     * the response (time spent waiting in the queue is not counted). On expiry the
+     * request is aborted and fails with a RequestTimeoutError. 0 disables it (default).
+     */
+    timeout?: number;
+    /**
+     * Use the built-in rate-limit queue for requests that don't set `queue`
+     * themselves. Set false when you throttle Discogs calls yourself. Default true.
+     */
+    queue?: boolean;
+}
+/** Response details passed from `_rawRequest` to its callback. */
+export interface ResponseMeta {
+    status: number;
+    headers: import('http').IncomingHttpHeaders;
+    contentType?: string;
+    contentLength?: string;
+    contentEncoding?: string;
 }
 export interface QueueConfig {
     maxStack: number;
